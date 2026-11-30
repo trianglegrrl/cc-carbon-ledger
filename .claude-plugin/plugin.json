@@ -1,0 +1,18 @@
+{
+  "name": "carbon-ledger",
+  "version": "0.1.0",
+  "description": "Estimates the electricity and CO2e of your Claude Code use and keeps a local ledger, with a status line entry and a /carbon summary.",
+  "license": "MIT",
+  "userConfig": {
+    "grid_gco2e_per_kwh": {
+      "type": "number",
+      "title": "Grid intensity (gCO2e/kWh)",
+      "description": "Grams of CO2e per kWh of data-centre electricity. The default, 316, is a US hyperscale average.",
+      "default": 316
+    }
+  },
+  "author": {
+    "name": "Alaina Hardie"
+  },
+  "repository": "https://github.com/trianglegrrl/cc-carbon-ledger"
+}

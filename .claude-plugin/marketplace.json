@@ -1,0 +1,6 @@
+{
+  "name": "cc-carbon-ledger",
+  "description": "Estimate and track the electricity and CO2e of your Claude Code use.",
+  "owner": { "name": "Alaina Hardie" },
+  "plugins": [{ "name": "carbon-ledger", "source": "./" }]
+}
