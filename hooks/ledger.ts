@@ -1,4 +1,4 @@
-// The ledger file: where it is, what a row holds, appending and reading it.
+// The ledger files: where they are, what a row holds, appending and reading.
 
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
@@ -6,7 +6,15 @@ import { estimate } from './estimate'
 import type { TokenCounts } from './estimate'
 
 export const LEDGER_DIR_UNDER_HOME = '.claude/carbon-ledger'
+// The single file versions before 0.2.0 wrote. Still read, never written.
 export const LEDGER_FILE_NAME = 'ledger.jsonl'
+export const DAILY_FILE_NAME = 'daily.jsonl'
+
+const LEDGER_FILE = /^ledger(-\d{4}-\d{2})?\.jsonl$/
+
+/** The file a row goes in: one per UTC month, so old months can be pruned whole. */
+export const monthFileName = (ts: string): string =>
+  `ledger-${ts.slice(0, 7)}.jsonl`
 
 const APPEND_TIMEOUT_MS = 5000
 const READ_CHUNK_BYTES = 2 * 1024 * 1024
@@ -114,12 +122,13 @@ export const buildRow = (turn: {
 
 async function appendByShell(
   $: Engine,
-  paths: LedgerPaths,
+  dir: string,
+  name: string,
   line: string,
 ): Promise<boolean> {
   try {
     const ran = await $.process.run(
-      ['/bin/sh', '-c', APPEND_SCRIPT, 'sh', paths.dir, LEDGER_FILE_NAME],
+      ['/bin/sh', '-c', APPEND_SCRIPT, 'sh', dir, name],
       { stdin: line, timeoutMs: APPEND_TIMEOUT_MS },
     )
 
@@ -135,25 +144,60 @@ async function appendByShell(
 // file is never replaced by a shorter one.
 async function appendByRewrite(
   $: Engine,
-  paths: LedgerPaths,
+  file: string,
   line: string,
 ): Promise<void> {
-  const existing = (await $.fs.exists(paths.file))
-    ? await $.fs.read(paths.file)
-    : ''
+  const existing = (await $.fs.exists(file)) ? await $.fs.read(file) : ''
   const separator = existing === '' || existing.endsWith('\n') ? '' : '\n'
 
-  await $.fs.write(paths.file, `${existing}${separator}${line}`)
+  await $.fs.write(file, `${existing}${separator}${line}`)
+}
+
+/** Appends text (whole lines, each ending in a newline) to a file in the ledger folder. */
+export async function appendLine(
+  $: Engine,
+  dir: string,
+  name: string,
+  line: string,
+): Promise<void> {
+  if (await appendByShell($, dir, name, line)) return
+  await appendByRewrite($, `${dir}/${name}`, line)
 }
 
 export async function appendRow($: Engine, row: LedgerRow): Promise<void> {
-  const paths = await ledgerPaths($)
-  const line = `${JSON.stringify(row)}\n`
-  if (await appendByShell($, paths, line)) return
-  await appendByRewrite($, paths, line)
+  const { dir } = await ledgerPaths($)
+
+  await appendLine($, dir, monthFileName(row.ts), `${JSON.stringify(row)}\n`)
 }
 
-/** The ledger's whole text, read in ranges; `undefined` when there is no file. */
+/** The names of the ledger files in the folder, oldest month first. */
+export async function ledgerFileNames(
+  $: Engine,
+  dir: string,
+): Promise<string[]> {
+  if (!(await $.fs.exists(dir))) return []
+  const entries = await $.fs.list(dir)
+
+  return entries
+    .filter(entry => entry.kind === 'file' && LEDGER_FILE.test(entry.name))
+    .map(entry => entry.name)
+    .sort()
+}
+
+/** The rows of the named ledger files, read together. */
+export async function readLedgerFiles(
+  $: Engine,
+  dir: string,
+  names: readonly string[],
+): Promise<ParsedLedger> {
+  const texts = await Promise.all(
+    names.map(name => readLedgerText($, `${dir}/${name}`)),
+  )
+
+  return parseLedger(texts.filter(text => text !== undefined).join('\n'))
+}
+
+/** A file's whole text, read in ranges; `undefined` when there is no file. */
 export async function readLedgerText(
   $: Engine,
   file: string,

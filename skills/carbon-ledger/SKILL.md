@@ -7,13 +7,19 @@ description: Use when a person asks about the electricity or climate impact of t
 
 The carbon-ledger plugin appends one row to a local file after each completed turn. Use this to read the file for the person and to explain the numbers.
 
-## Where the file is
+## Where the files are
 
-`~/.claude/carbon-ledger/ledger.jsonl`
+In `~/.claude/carbon-ledger/`:
+
+- `ledger-YYYY-MM.jsonl`: one row per turn, one file per UTC month.
+- `daily.jsonl`: one row per day, project and model, for months past the retention period (90 days by default). Those months' per-turn files have been removed.
+- `ledger.jsonl`: written by versions before 0.2.0. Read it like a month file.
+
+For an all-time total, add the `daily.jsonl` rows to the per-turn rows. A `daily.jsonl` row has `day`, `project`, `model`, `turns`, the same token, `kwh_*` and `gco2e_*` fields, and `source` (the file it came from). Count each `(source, day, project, model)` once.
 
 The file is local and nothing in it is sent anywhere. `/carbon` prints a summary: today, 7 days, 30 days, all time, and the 30-day rate as tonnes a year. The status line shows the open chat's total.
 
-If the file is missing, no turn has been recorded yet: the plugin may not be loaded, or the session it ran in gave it no token counts.
+If the folder is missing, no turn has been recorded yet: the plugin may not be loaded, or the session it ran in gave it no token counts.
 
 ## Row format
 
@@ -47,7 +53,7 @@ import json, collections, pathlib
 KEY = "project"   # or "model", or "day"
 totals = collections.defaultdict(lambda: collections.Counter())
 seen = set()
-for line in pathlib.Path("~/.claude/carbon-ledger/ledger.jsonl").expanduser().read_text().splitlines():
+for line in (l for f in sorted(pathlib.Path("~/.claude/carbon-ledger").expanduser().glob("ledger*.jsonl")) for l in f.read_text().splitlines()):
     try:
         row = json.loads(line)
         turn = (row["session_id"], row.get("turn_id"))
@@ -73,7 +79,7 @@ for group, t in sorted(totals.items()):
 ```sh
 jq -rs 'unique_by([.session_id, .turn_id]) | group_by(.project)[]
   | "\(.[0].project): \(map(.kwh_central) | add) kWh, \(map(.gco2e_central) | add / 1000) kg CO2e"' \
-  ~/.claude/carbon-ledger/ledger.jsonl
+  ~/.claude/carbon-ledger/ledger*.jsonl
 ```
 
 `jq` stops at a malformed line. If it does, use the Python recipe.
@@ -96,9 +102,11 @@ Check value: output 107.33M, cache writes 1,099.31M, fresh input 0.39M and cache
 
 The coefficients are constants in the plugin's `hooks/estimate.ts`.
 
-## Changing the grid figure
+## Settings
 
-The plugin has one setting, `grid_gco2e_per_kwh` (default 316). The person changes it in `/config`, in the row "Grid intensity (gCO2e/kWh)", or in `settings.json` under `pluginConfigs`, keyed by the plugin's name, in `options`.
+`retention_days` (default 90, minimum 31, `0` to keep everything) sets how long per-turn rows are kept before they are folded into `daily.jsonl`.
+
+`grid_gco2e_per_kwh` (default 316) sets the grid intensity. The person changes it in `/config`, in the row "Grid intensity (gCO2e/kWh)", or in `settings.json` under `pluginConfigs`, keyed by the plugin's name, in `options`.
 
 A change applies to rows written after it. Rows already in the ledger keep the figure they were written with, in `grid_gco2e_per_kwh`. To restate old rows with another figure, multiply each row's kWh by the new figure instead of summing the stored `gco2e_*` values.
 

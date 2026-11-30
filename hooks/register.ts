@@ -5,12 +5,15 @@ import {
   appendRow,
   buildRow,
   hasTokens,
+  ledgerFileNames,
   ledgerPaths,
+  LEDGER_FILE_NAME,
+  monthFileName,
+  readLedgerFiles,
   type LedgerRow,
-  parseLedger,
-  readLedgerText,
   tokensOf,
 } from './ledger'
+import { pruneLedger, readDaily, retentionDaysFrom } from './rollup'
 import { formatCo2e, formatSummary } from './summary'
 
 const COMMAND = 'carbon'
@@ -26,6 +29,7 @@ type Memory = {
   readonly seenTurns: Set<string>
   hasReported: boolean
   readonly gridGco2ePerKwh: number
+  readonly retentionDays: number
   // Estimated gCO2e of the open chat so far, shown in the status line.
   chatGco2e: Range
 }
@@ -48,12 +52,22 @@ const showChat = ($: EngineInterface, memory: Memory): void => {
   )
 }
 
-// A resumed or reloaded session picks its total back up from the ledger.
+const DAY_MS = 24 * 60 * 60 * 1000
+const RESTORE_WINDOW_DAYS = 31
+
+// A resumed or reloaded session picks its total back up from the ledger. Only
+// this month's file, last month's and the pre-0.2.0 file are read.
 const restoreChat = async ($: EngineInterface, memory: Memory): Promise<void> => {
-  const { file } = await ledgerPaths($)
-  const text = await readLedgerText($, file)
+  const { dir } = await ledgerPaths($)
+  const nowMs = await $.clock.now()
+  const recent = new Set([
+    LEDGER_FILE_NAME,
+    monthFileName(new Date(nowMs).toISOString()),
+    monthFileName(new Date(nowMs - RESTORE_WINDOW_DAYS * DAY_MS).toISOString()),
+  ])
+  const names = (await ledgerFileNames($, dir)).filter(name => recent.has(name))
+  const { rows } = await readLedgerFiles($, dir, names)
   const sessionId = await $.session.id()
-  const rows = text === undefined ? [] : parseLedger(text).rows
   memory.chatGco2e = rows
     .filter(row => row.session_id === sessionId)
     .reduce(withRow, NO_EMISSIONS)
@@ -109,6 +123,7 @@ export const register: Register = (on, options) => {
     seenTurns: new Set<string>(),
     hasReported: false,
     gridGco2ePerKwh: gridIntensityFrom(options.grid_gco2e_per_kwh),
+    retentionDays: retentionDaysFrom(options.retention_days),
     chatGco2e: NO_EMISSIONS,
   }
 
@@ -124,6 +139,12 @@ export const register: Register = (on, options) => {
     }
     try {
       await restoreChat($, memory)
+    } catch (error) {
+      report($, error, memory)
+    }
+    try {
+      const { dir } = await ledgerPaths($)
+      await pruneLedger($, dir, await $.clock.now(), memory.retentionDays)
     } catch (error) {
       report($, error, memory)
     }
@@ -144,13 +165,13 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: COMMAND }, async $ => {
     try {
-      const { file } = await ledgerPaths($)
-      const text = await readLedgerText($, file)
+      const { dir } = await ledgerPaths($)
 
       return {
         text: formatSummary({
-          ledger: text === undefined ? undefined : parseLedger(text),
-          file,
+          ledger: await readLedgerFiles($, dir, await ledgerFileNames($, dir)),
+          daily: await readDaily($, dir),
+          dir,
           nowMs: await $.clock.now(),
           gridGco2ePerKwh: memory.gridGco2ePerKwh,
         }),

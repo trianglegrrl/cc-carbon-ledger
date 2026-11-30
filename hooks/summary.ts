@@ -2,6 +2,7 @@
 
 import type { Range, TokenCounts } from './estimate'
 import type { LedgerRow, ParsedLedger } from './ledger'
+import type { DailyRow } from './rollup'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const DAYS_PER_YEAR = 365
@@ -56,6 +57,24 @@ const addRow = (totals: Totals, row: LedgerRow): Totals => ({
   },
 })
 
+const addDaily = (totals: Totals, day: DailyRow): Totals => ({
+  turns: totals.turns + day.turns,
+  output: totals.output + day.output,
+  cache_write: totals.cache_write + day.cache_write,
+  cache_read: totals.cache_read + day.cache_read,
+  fresh_input: totals.fresh_input + day.fresh_input,
+  kwh: {
+    low: totals.kwh.low + day.kwh_low,
+    central: totals.kwh.central + day.kwh_central,
+    high: totals.kwh.high + day.kwh_high,
+  },
+  gco2e: {
+    low: totals.gco2e.low + day.gco2e_low,
+    central: totals.gco2e.central + day.gco2e_central,
+    high: totals.gco2e.high + day.gco2e_high,
+  },
+})
+
 const totalSince = (rows: readonly LedgerRow[], sinceMs: number): Totals =>
   rows
     .filter(row => Date.parse(row.ts) >= sinceMs)
@@ -76,23 +95,24 @@ const scale = (range: Range, factor: number): Range => ({
 export const summarise = (
   rows: readonly LedgerRow[],
   nowMs: number,
+  daily: readonly DailyRow[] = [],
 ): Summary => {
   const last30Days = totalSince(rows, nowMs - RATE_WINDOW_DAYS * DAY_MS)
-  const oldestMs = rows.reduce(
-    (oldest, row) => Math.min(oldest, Date.parse(row.ts)),
-    Number.POSITIVE_INFINITY,
-  )
+  const oldestMs = [
+    ...rows.map(row => Date.parse(row.ts)),
+    ...daily.map(day => Date.parse(day.day)),
+  ].reduce((oldest, ms) => Math.min(oldest, ms), Number.POSITIVE_INFINITY)
 
   return {
     today: totalSince(rows, startOfLocalDay(nowMs)),
     last7Days: totalSince(rows, nowMs - 7 * DAY_MS),
     last30Days,
-    allTime: rows.reduce(addRow, EMPTY_TOTALS),
+    allTime: daily.reduce(addDaily, rows.reduce(addRow, EMPTY_TOTALS)),
     tonnesPerYear: scale(
       last30Days.gco2e,
       DAYS_PER_YEAR / RATE_WINDOW_DAYS / GRAMS_PER_TONNE,
     ),
-    daysCovered: rows.length === 0 ? undefined : (nowMs - oldestMs) / DAY_MS,
+    daysCovered: Number.isFinite(oldestMs) ? (nowMs - oldestMs) / DAY_MS : undefined,
   }
 }
 
@@ -149,19 +169,20 @@ const formatRate = (summary: Summary): string => {
 }
 
 export const formatSummary = (args: {
-  readonly ledger: ParsedLedger | undefined
-  readonly file: string
+  readonly ledger: ParsedLedger
+  readonly daily: readonly DailyRow[]
+  readonly dir: string
   readonly nowMs: number
   readonly gridGco2ePerKwh: number
 }): string => {
   const footer = [
     `Grid intensity for new rows: ${significant(args.gridGco2ePerKwh)} gCO2e/kWh.`,
-    `Ledger: ${args.file}`,
+    `Ledger folder: ${args.dir}`,
   ]
-  if (args.ledger === undefined || args.ledger.rows.length === 0) {
+  if (args.ledger.rows.length === 0 && args.daily.length === 0) {
     return ['Carbon ledger: no turns recorded yet.', ...footer].join('\n')
   }
-  const summary = summarise(args.ledger.rows, args.nowMs)
+  const summary = summarise(args.ledger.rows, args.nowMs, args.daily)
   const skipped =
     args.ledger.malformed === 0
       ? []

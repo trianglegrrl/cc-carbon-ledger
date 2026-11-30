@@ -3,9 +3,14 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { estimate } from './estimate'
 import { parseLedger } from './ledger'
+import { parseDaily, retentionDaysFrom } from './rollup'
 
 const HOME = '/home/tester'
-const LEDGER = `${HOME}/.claude/carbon-ledger/ledger.jsonl`
+const DIR = `${HOME}/.claude/carbon-ledger`
+// NOW is in June 2026, so new rows go to that month's file.
+const LEDGER = `${DIR}/ledger-2026-06.jsonl`
+const OLD_LEDGER = `${DIR}/ledger.jsonl`
+const DAILY = `${DIR}/daily.jsonl`
 const NOW = Date.parse('2026-06-15T18:00:00.000Z')
 const DAY_MS = 24 * 60 * 60 * 1000
 const MILLION = 1_000_000
@@ -78,11 +83,31 @@ const world = (
       return { value: { exitCode: 127, stdout: '', stderr: 'no shell', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const path = `${e.argv[4]}/${e.argv[5]}`
+    if (String(e.argv[2]).startsWith('rm ')) {
+      files.delete(path)
+
+      return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     files.set(path, `${files.get(path) ?? ''}${e.init?.stdin ?? ''}`)
 
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
+  on('fs.exists', (_, e) => ({
+    value:
+      files.has(e.path) ||
+      [...files.keys()].some(path => path.startsWith(`${e.path}/`)),
+  }))
+  on('fs.list', (_, e) => ({
+    value: [...files.keys()]
+      .filter(path => path.startsWith(`${e.path}/`))
+      .map(path => ({
+        name: path.slice(String(e.path).length + 1),
+        kind: 'file' as const,
+        size: new TextEncoder().encode(files.get(path) ?? '').length,
+        mtimeMs: NOW,
+        isLink: false,
+      })),
+  }))
   on('fs.stat', (_, e) => ({
     value: {
       kind: 'file' as const,
@@ -284,7 +309,7 @@ test('/carbon summarises a seeded ledger', async ($, on) => {
   expect(section('All time')).toMatch(/7\.11 kg CO2e/)
   // 10.5 kWh * 316 g * 365 / 30 = 40,369 g = 0.0404 t a year
   expect(text).toMatch(/30-day rate, annualised: 0\.0404 t CO2e a year \(0\.0108 to 0\.135\)/)
-  expect(text).toContain(`Ledger: ${LEDGER}`)
+  expect(text).toContain(`Ledger folder: ${DIR}`)
   expect(text).not.toMatch(/malformed/)
 })
 
@@ -304,13 +329,13 @@ test('a malformed ledger line is skipped, not fatal', async ($, on) => {
   expect(text).toMatch(/Skipped 3 malformed line\(s\)/)
 })
 
-test('/carbon with no ledger says so and names the file', async ($, on) => {
+test('/carbon with no ledger says so and names the folder', async ($, on) => {
   world(on)
 
   const { text = '' } = await $.command.run(RUN_CARBON)
 
   expect(text).toMatch(/no turns recorded yet/)
-  expect(text).toContain(`Ledger: ${LEDGER}`)
+  expect(text).toContain(`Ledger folder: ${DIR}`)
 })
 
 test('the status line shows the open chat total after each turn', async ($, on) => {
@@ -321,4 +346,102 @@ test('the status line shows the open chat total after each turn', async ($, on) 
 
   // Two turns of 7.6788 g central, 0.92588 g low and 29.4196 g high.
   expect(w.statuses.at(-1)).toBe('this chat: 15.4 g CO2e (1.85 to 58.8)')
+})
+
+const START = {
+  cwd: '/Users/someone/work/my-project',
+  surface: 'terminal',
+  isInteractive: true,
+} as const
+
+test('a ledger file past retention is folded into daily totals and removed', async ($, on) => {
+  const january = `${DIR}/ledger-2026-01.jsonl`
+  const rows = [
+    seedRow(Date.parse('2026-01-10T10:00:00Z'), 'a', 1),
+    seedRow(Date.parse('2026-01-10T15:00:00Z'), 'b', 2),
+    seedRow(Date.parse('2026-01-11T09:00:00Z'), 'c', 4),
+  ].join('\n')
+  const recent = seedRow(NOW - DAY_MS, 'd', 8)
+  const w = world(on, { [january]: `${rows}\n`, [LEDGER]: `${recent}\n` })
+
+  await $.session.start(START)
+
+  expect(w.files.has(january)).toBe(false)
+  expect(w.files.has(LEDGER)).toBe(true)
+  const daily = parseDaily(w.files.get(DAILY) ?? '')
+  expect(daily).toHaveLength(2)
+  expect(daily[0]).toMatchObject({
+    day: '2026-01-10',
+    project: 'seeded',
+    turns: 2,
+    output: 3 * MILLION,
+    kwh_central: 4.5,
+    source: 'ledger-2026-01.jsonl',
+  })
+
+  const { text = '' } = await $.command.run(RUN_CARBON)
+  expect(text).toMatch(/All time: 4 turns/)
+  // 15M output tokens in all: 22.5 kWh.
+  expect(text).toMatch(/22\.5 kWh \(6 to 75\)/)
+})
+
+test('a file inside the retention period is left alone', async ($, on) => {
+  const may = `${DIR}/ledger-2026-05.jsonl`
+  const w = world(on, { [may]: `${seedRow(NOW - 30 * DAY_MS, 'a', 1)}\n` })
+
+  await $.session.start(START)
+
+  expect(w.files.has(may)).toBe(true)
+  expect(w.files.has(DAILY)).toBe(false)
+})
+
+test('the file older versions wrote is pruned once all its rows are old', async ($, on) => {
+  const old = seedRow(NOW - 200 * DAY_MS, 'a', 1)
+  const w = world(on, { [OLD_LEDGER]: `${old}\n` })
+
+  await $.session.start(START)
+
+  expect(w.files.has(OLD_LEDGER)).toBe(false)
+  expect(parseDaily(w.files.get(DAILY) ?? '')).toHaveLength(1)
+})
+
+test('the file older versions wrote is kept while it holds a recent row', async ($, on) => {
+  const rows = [seedRow(NOW - 200 * DAY_MS, 'a', 1), seedRow(NOW - DAY_MS, 'b', 1)].join('\n')
+  const w = world(on, { [OLD_LEDGER]: `${rows}\n` })
+
+  await $.session.start(START)
+
+  expect(w.files.has(OLD_LEDGER)).toBe(true)
+  const { text = '' } = await $.command.run(RUN_CARBON)
+  expect(text).toMatch(/All time: 2 turns/)
+})
+
+test('a file already folded in is removed without being counted again', async ($, on) => {
+  const january = `${DIR}/ledger-2026-01.jsonl`
+  const row = seedRow(Date.parse('2026-01-10T10:00:00Z'), 'a', 1)
+  const w = world(on, { [january]: `${row}\n` })
+  await $.session.start(START)
+  // The file comes back, as if the first removal had failed.
+  w.files.set(january, `${row}\n`)
+
+  await $.session.start(START)
+
+  expect(w.files.has(january)).toBe(false)
+  expect(parseDaily(w.files.get(DAILY) ?? '')).toHaveLength(1)
+})
+
+test('a retention of 0 keeps every row', { options: { retention_days: 0 } }, async ($, on) => {
+  const january = `${DIR}/ledger-2026-01.jsonl`
+  const w = world(on, { [january]: `${seedRow(Date.parse('2026-01-10T10:00:00Z'), 'a', 1)}\n` })
+
+  await $.session.start(START)
+
+  expect(w.files.has(january)).toBe(true)
+})
+
+test('the retention setting has a floor and a default', () => {
+  expect(retentionDaysFrom(undefined)).toBe(90)
+  expect(retentionDaysFrom(0)).toBe(0)
+  expect(retentionDaysFrom(7)).toBe(31)
+  expect(retentionDaysFrom(365)).toBe(365)
 })
