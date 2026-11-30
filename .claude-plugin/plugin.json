@@ -1,6 +1,6 @@
 {
   "name": "carbon-ledger",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Estimates the electricity and CO2e of your Claude Code use and keeps a local ledger, with a status line entry and a /carbon summary.",
   "license": "MIT",
   "userConfig": {
@@ -20,5 +20,6 @@
   "author": {
     "name": "Alaina Hardie"
   },
-  "repository": "https://github.com/trianglegrrl/cc-carbon-ledger"
+  "repository": "https://github.com/trianglegrrl/cc-carbon-ledger",
+  "homepage": "https://xbio.ca/posts/climate-footprint-agentic-coding"
 }

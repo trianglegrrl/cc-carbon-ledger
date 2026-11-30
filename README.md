@@ -2,6 +2,8 @@
 
 A Claude Code plugin that estimates the electricity and CO2e of your own Claude Code use and keeps the record on your machine.
 
+The method and its caveats are in [The Climate Footprint of my Agentic Coding Habit](https://xbio.ca/posts/climate-footprint-agentic-coding).
+
 ## Install
 
 At the prompt of a Claude Code terminal session:
@@ -47,7 +49,7 @@ Electricity in kWh per million tokens:
 
 CO2e is kWh times grid intensity. The default is 316 gCO2e/kWh, the average for US hyperscale data centres (Guidi et al., *Nature Sustainability*, 2026), with methane and nitrous oxide added.
 
-The method is explained in "The Climate Footprint of my Agentic Coding Habit" on [xbio.ca](https://xbio.ca). The coefficients are constants in `hooks/estimate.ts`.
+[The article](https://xbio.ca/posts/climate-footprint-agentic-coding) explains where each figure comes from and how wrong it could be. The coefficients are constants in `hooks/estimate.ts`.
 
 ## Limits
 
