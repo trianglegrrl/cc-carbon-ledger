@@ -90,7 +90,7 @@ Electricity in kWh, with token counts in millions:
 
 | Estimate | output | cache_write | fresh_input | cache_read |
 | --- | --- | --- | --- | --- |
-| low | 0.4 | 0.03 | 0.03 | 0.003 |
+| low | 0.32 | 0.011 | 0.011 | 0.0011 |
 | central | 1.5 | 0.3 | 0.3 | 0.03 |
 | high | 5 | 0.75 | 0.6 | 0.15 |
 
@@ -98,7 +98,7 @@ kWh = output × a + cache_write × b + fresh_input × c + cache_read × d, with 
 
 CO2e in grams = kWh × grid intensity. The default grid intensity is 316 gCO2e/kWh, the average for US hyperscale data centres from Guidi et al., Nature Sustainability 2026, with methane and nitrous oxide added.
 
-Check value: output 107.33M, cache writes 1,099.31M, fresh input 0.39M and cache reads 37,357.07M give about 188 / 1,612 / 6,965 kWh (low / central / high) and about 509 kg CO2e central.
+Check value: output 107.33M, cache writes 1,099.31M, fresh input 0.39M and cache reads 37,357.07M give about 88 / 1,612 / 6,965 kWh (low / central / high) and about 509 kg CO2e central.
 
 The coefficients are constants in the plugin's `hooks/estimate.ts`.
 
@@ -117,7 +117,7 @@ State these plainly whenever giving totals:
 - These are estimates, not measurements.
 - No AI lab publishes per-token energy figures. The coefficients are built from published figures for other models.
 - The cached-token figure is the largest uncertainty. Cache reads are most of the tokens in a typical Claude Code session, so the total moves a great deal with it.
-- The range between low and high is about a factor of 37. Give the range with the central figure, not the central figure alone.
+- The range between low and high is about a factor of 80. Give the range with the central figure, not the central figure alone.
 - The figure covers data-centre electricity for inference only. It leaves out hardware manufacturing and model training.
 - Helper-model calls that Claude Code does not report with the turn (for example, summarising a fetched web page) are not counted.
 - The grid figure is a US average. The person cannot know where their requests ran, so the real figure for their use could be higher or lower.

@@ -24,11 +24,13 @@ export type Estimate = {
  * Electricity per million tokens, in kWh, by token type.
  *
  * No AI lab publishes per-token energy figures. These are built from published
- * figures for other models. The cached-token figures (cache_write and
+ * figures for other models. The low row follows the CLEER report (Sustainable
+ * AI Group, September 2026): its Claude Sonnet 4.5 figures with its facility
+ * uplift, scaled to Opus. The cached-token figures (cache_write and
  * cache_read) are the largest uncertainty.
  */
 export const KWH_PER_MILLION_TOKENS = {
-  low: { output: 0.4, cache_write: 0.03, fresh_input: 0.03, cache_read: 0.003 },
+  low: { output: 0.32, cache_write: 0.011, fresh_input: 0.011, cache_read: 0.0011 },
   central: { output: 1.5, cache_write: 0.3, fresh_input: 0.3, cache_read: 0.03 },
   high: { output: 5, cache_write: 0.75, fresh_input: 0.6, cache_read: 0.15 },
 } as const

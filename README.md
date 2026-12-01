@@ -24,7 +24,7 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 ## What you get
 
-- **A status line entry** for the open chat, updated after each turn: `this chat: 5.93 g CO2e (0.629 to 28.9)`. The first number is the central estimate. The brackets hold the low and high.
+- **A status line entry** for the open chat, updated after each turn: `this chat: 5.93 g CO2e (0.29 to 28.9)`. The first number is the central estimate. The brackets hold the low and high.
 - **`/carbon`**, which prints totals for today, 7 days, 30 days and all time, and the 30-day rate as tonnes a year.
 - **A ledger**, one row per turn, in `~/.claude/carbon-ledger/`.
 - **A skill** that tells Claude how to read and total the ledger when you ask.
@@ -43,7 +43,7 @@ Electricity in kWh per million tokens:
 
 | Estimate | Output | Cache writes | Fresh input | Cache reads |
 | --- | ---: | ---: | ---: | ---: |
-| Low | 0.4 | 0.03 | 0.03 | 0.003 |
+| Low | 0.32 | 0.011 | 0.011 | 0.0011 |
 | Central | 1.5 | 0.3 | 0.3 | 0.03 |
 | High | 5 | 0.75 | 0.6 | 0.15 |
 
@@ -51,10 +51,12 @@ CO2e is kWh times grid intensity. The default is 316 gCO2e/kWh, the average for 
 
 [The article](https://xbio.ca/posts/climate-footprint-agentic-coding) explains where each figure comes from and how wrong it could be. The coefficients are constants in `hooks/estimate.ts`.
 
+The low row was lowered in version 0.2.2 to follow the [CLEER report](https://reports.sustainableaigroup.com/CLEER-Tech-Report/) (Sustainable AI Group, September 2026): its Claude Sonnet 4.5 figures with its allowance for the server and building, scaled to Opus. Rows already in your ledger keep the low figure they were written with.
+
 ## Limits
 
 - These are estimates, not measurements. No AI lab publishes energy per token, so the coefficients come from published figures for other models.
-- Cached tokens are the largest uncertainty, and they are most of the tokens in a typical session. The high estimate is about 37 times the low.
+- Cached tokens are the largest uncertainty, and they are most of the tokens in a typical session. The high estimate is about 80 times the low.
 - Only data-centre electricity for running the model is counted. Hardware manufacturing and model training are not.
 - Helper-model calls that Claude Code does not report with the turn (summarising a fetched web page, for example) are not counted.
 - The grid figure is a US average. You cannot know where your requests ran.

@@ -175,13 +175,13 @@ test('the arithmetic matches the check value', () => {
     cache_read: 37357.07 * MILLION,
   })
 
-  expect(Math.round(kwh.low)).toBe(188)
+  expect(Math.round(kwh.low)).toBe(88)
   expect(Math.round(kwh.central)).toBe(1612)
   expect(Math.round(kwh.high)).toBe(6965)
   expect(Math.round(gco2e.central / 1000)).toBe(509)
   expect(Math.abs(kwh.central - 1611.6171)).toBeLessThan(0.001)
-  // The low to high range is about a factor of 37.
-  expect(Math.round(kwh.high / kwh.low)).toBe(37)
+  // The low to high range is about a factor of 80.
+  expect(Math.round(kwh.high / kwh.low)).toBe(80)
 })
 
 test('a grid setting scales CO2e and leaves kWh alone', () => {
@@ -215,7 +215,7 @@ test('a completed turn appends one row to the ledger', async ($, on) => {
   })
   // 1.5*0.002 + 0.3*0.03 + 0.3*0.001 + 0.03*0.4 = 0.0243 kWh
   expect(rows[0]?.kwh_central).toBe(0.0243)
-  expect(rows[0]?.kwh_low).toBe(0.00293)
+  expect(rows[0]?.kwh_low).toBe(0.001421)
   expect(rows[0]?.kwh_high).toBe(0.0931)
   expect(rows[0]?.gco2e_central).toBe(7.6788)
   expect(rows[0]).not.toHaveProperty('agent_id')
@@ -294,21 +294,21 @@ test('/carbon summarises a seeded ledger', async ($, on) => {
   const section = (label: string): string =>
     text.slice(text.indexOf(`${label}:`)).split('\n').slice(0, 4).join('\n')
 
-  // Output tokens alone: 1.5 kWh and 474 g a million (0.4 to 5 kWh).
+  // Output tokens alone: 1.5 kWh and 474 g a million (0.32 to 5 kWh).
   expect(section('Today')).toMatch(/1 turns/)
   expect(section('Today')).toMatch(/output 1M, cache writes 0, cache reads 0, fresh input 0/)
-  expect(section('Today')).toMatch(/1\.5 kWh \(0\.4 to 5\)/)
-  expect(section('Today')).toMatch(/474 g CO2e \(126 to 1,580\)/)
+  expect(section('Today')).toMatch(/1\.5 kWh \(0\.32 to 5\)/)
+  expect(section('Today')).toMatch(/474 g CO2e \(101 to 1,580\)/)
   expect(section('Last 7 days')).toMatch(/2 turns/)
-  expect(section('Last 7 days')).toMatch(/4\.5 kWh \(1\.2 to 15\)/)
+  expect(section('Last 7 days')).toMatch(/4\.5 kWh \(0\.96 to 15\)/)
   expect(section('Last 7 days')).toMatch(/1\.42 kg CO2e/)
   expect(section('Last 30 days')).toMatch(/output 7M/)
-  expect(section('Last 30 days')).toMatch(/10\.5 kWh \(2\.8 to 35\)/)
+  expect(section('Last 30 days')).toMatch(/10\.5 kWh \(2\.24 to 35\)/)
   expect(section('All time')).toMatch(/4 turns/)
-  expect(section('All time')).toMatch(/22\.5 kWh \(6 to 75\)/)
+  expect(section('All time')).toMatch(/22\.5 kWh \(4\.8 to 75\)/)
   expect(section('All time')).toMatch(/7\.11 kg CO2e/)
   // 10.5 kWh * 316 g * 365 / 30 = 40,369 g = 0.0404 t a year
-  expect(text).toMatch(/30-day rate, annualised: 0\.0404 t CO2e a year \(0\.0108 to 0\.135\)/)
+  expect(text).toMatch(/30-day rate, annualised: 0\.0404 t CO2e a year \(0\.00861 to 0\.135\)/)
   expect(text).toContain(`Ledger folder: ${DIR}`)
   expect(text).not.toMatch(/malformed/)
 })
@@ -345,7 +345,7 @@ test('the status line shows the open chat total after each turn', async ($, on) 
   await $.turn.complete({ ...TURN, turnId: 'turn-2' })
 
   // Two turns of 7.6788 g central, 0.92588 g low and 29.4196 g high.
-  expect(w.statuses.at(-1)).toBe('this chat: 15.4 g CO2e (1.85 to 58.8)')
+  expect(w.statuses.at(-1)).toBe('this chat: 15.4 g CO2e (0.898 to 58.8)')
 })
 
 const START = {
@@ -382,7 +382,7 @@ test('a ledger file past retention is folded into daily totals and removed', asy
   const { text = '' } = await $.command.run(RUN_CARBON)
   expect(text).toMatch(/All time: 4 turns/)
   // 15M output tokens in all: 22.5 kWh.
-  expect(text).toMatch(/22\.5 kWh \(6 to 75\)/)
+  expect(text).toMatch(/22\.5 kWh \(4\.8 to 75\)/)
 })
 
 test('a file inside the retention period is left alone', async ($, on) => {
